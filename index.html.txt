@@ -1,0 +1,493 @@
+<!DOCTYPE html>
+<html lang="zh-TW">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>Piano Virtuoso v13.1</title>
+    <style>
+        :root { --gold: #ffd700; --bg: #111; --cyan: #4deeea; --err: #ff4444; --ok: #00ff66; --purple: #d500f9; }
+        body { 
+            margin: 0; padding: 0; background: var(--bg); color: #fff; 
+            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+            height: 100dvh; display: flex; flex-direction: column; overflow: hidden; user-select: none;
+        }
+
+        /* 上半部：像素畫布 */
+        #stage-container {
+            flex: 3.5; position: relative; width: 100%; background: #000;
+            border-bottom: 4px solid #333; image-rendering: pixelated; flex-shrink: 0; 
+        }
+        canvas { width: 100%; height: 100%; display: block; }
+
+        /* 下半部：控制台 */
+        #console {
+            flex: 6.5; background: #1a1a1a; padding: 15px; display: flex; flex-direction: column;
+            border-top: 2px solid #333; box-shadow: 0 -10px 30px rgba(0,0,0,0.5);
+            overflow-y: auto; -webkit-overflow-scrolling: touch; 
+        }
+
+        /* 儀表板 */
+        .hud { display: flex; justify-content: space-between; align-items: center; margin-bottom: 8px; font-weight: bold; flex-shrink: 0; }
+        .pill { background: #333; border: 1px solid #555; padding: 4px 10px; border-radius: 20px; color: var(--gold); font-size: 14px; }
+        .xp-bar-bg { width: 60px; height: 6px; background: #000; border-radius: 3px; display: inline-block; vertical-align: middle; margin-left: 5px; overflow: hidden; }
+        .xp-bar-fill { height: 100%; background: linear-gradient(90deg, var(--cyan), var(--purple)); width: 0%; transition: width 0.5s; }
+
+        /* 設定列 */
+        .settings-row { display: flex; gap: 8px; margin-bottom: 10px; flex-shrink: 0; }
+        .mode-btn { 
+            flex: 1; background: #222; border: 1px solid #444; color: #888; 
+            padding: 8px; cursor: pointer; font-size: 13px; border-radius: 6px; transition: 0.2s;
+        }
+        .mode-btn.active { background: var(--gold); color: #000; border-color: #fff; font-weight: bold; }
+        
+        .diff-select {
+            flex: 1.5; background: #333; color: #fff; border: 1px solid #555;
+            padding: 8px; border-radius: 6px; font-size: 13px; outline: none;
+        }
+
+        /* 五線譜 */
+        .staff-wrap { 
+            height: 90px; background: #fffdf5; border-radius: 8px; border: 2px solid #444;
+            margin-bottom: 10px; position: relative; width: 100%; 
+            display: flex; justify-content: center; align-items: center; flex-shrink: 0;
+        }
+
+        /* 題目 */
+        .q-text { 
+            text-align: center; color: var(--cyan); font-size: 20px; font-weight: bold; 
+            margin-bottom: 8px; min-height: 24px; text-shadow: 0 0 10px rgba(77, 238, 234, 0.3); flex-shrink: 0;
+        }
+
+        /* 鍵盤 */
+        .keys-frame {
+            height: 100px; position: relative; background: #111; 
+            display: flex; margin-bottom: 15px; border-top: 4px solid #000;
+            padding: 0 2px; flex-shrink: 0; border-radius: 4px;
+        }
+        .wk { 
+            flex: 1; height: 100%; background: linear-gradient(to bottom, #fff 90%, #eee 100%); 
+            border-right: 1px solid #bbb; border-bottom: 4px solid #999; border-radius: 0 0 4px 4px;
+            position: relative; z-index: 1; margin: 0 1px; display: flex; align-items: flex-end; justify-content: center;
+        }
+        .wk span { font-size: 10px; color: #aaa; margin-bottom: 5px; pointer-events: none; }
+        .wk:last-child { margin-right: 0; }
+        .wk:active, .wk.active { transform: translateY(4px); border-bottom-width: 0px; background: #ddd; }
+        
+        .bk {
+            position: absolute; top: 0; width: 6%; height: 58%; background: linear-gradient(to bottom, #333, #000);
+            z-index: 10; border: 1px solid #444; border-bottom: 5px solid #000; border-radius: 0 0 3px 3px;
+            pointer-events: auto;
+        }
+        .bk:active, .bk.active { transform: translateY(4px); border-bottom-width: 1px; background: #111; }
+        
+        .bk-0 { left: 6%; } .bk-1 { left: 16%; } .bk-2 { left: 36%; } .bk-3 { left: 46%; } .bk-4 { left: 56%; } .bk-5 { left: 76%; } .bk-6 { left: 86%; }
+
+        .wk.sel, .bk.sel { background: var(--gold) !important; border-bottom-color: #b8860b !important; }
+        .wk.ok, .bk.ok { background: var(--ok) !important; border-bottom-color: #006400 !important; }
+        .wk.err, .bk.err { background: var(--err) !important; border-bottom-color: #8b0000 !important; }
+
+        /* 選項區 */
+        .opt-container { flex-shrink: 0; margin-bottom: 10px; display: none; }
+        .opt-label { font-size: 12px; color: #888; margin-bottom: 5px; border-bottom: 1px solid #333; padding-bottom: 2px; }
+        .opt-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; margin-bottom: 8px; }
+        .type-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; }
+
+        .opt-btn { 
+            background: #222; color: #ccc; border: 1px solid #444; padding: 10px 0; 
+            text-align: center; cursor: pointer; font-size: 12px; border-radius: 6px; transition: 0.1s;
+        }
+        .opt-btn.sel { background: var(--gold); color: #000; border-color: #fff; font-weight: bold; }
+
+        .main-btn {
+            width: 100%; padding: 14px; font-size: 16px; font-weight: bold;
+            background: var(--cyan); color: #000; border: none; border-radius: 8px;
+            cursor: pointer; box-shadow: 0 4px 10px rgba(77, 238, 234, 0.2); margin-bottom: 20px; flex-shrink: 0;
+        }
+        .main-btn:active { transform: scale(0.98); }
+        .main-btn.retry { background: #555; color: #fff; box-shadow: none; }
+
+        #feedback { text-align: center; font-size: 13px; color: #bbb; margin-bottom: 10px; height: 18px; flex-shrink: 0; }
+
+        #overlay { 
+            position: fixed; top: 0; left: 0; width: 100%; height: 100%; 
+            background: #0b0b0b; z-index: 999; 
+            display: flex; flex-direction: column; justify-content: center; align-items: center; 
+        }
+        .start-btn { 
+            padding: 15px 50px; font-size: 20px; font-weight: bold;
+            background: var(--gold); border: none; border-radius: 50px; color: #000;
+            cursor: pointer; animation: pulse 1.5s infinite; margin-top: 30px;
+            box-shadow: 0 0 20px rgba(255, 215, 0, 0.3);
+        }
+        @keyframes pulse { 0%,100%{transform:scale(1);} 50%{transform:scale(1.05);} }
+    </style>
+</head>
+<body>
+
+    <div id="overlay">
+        <h1 style="color:var(--gold); font-size:40px; margin:0; letter-spacing: 2px;">PIANO</h1>
+        <h2 style="color:#fff; font-size:20px; margin:5px 0 0 0; font-weight:300;">VIRTUOSO</h2>
+        <p style="color:#666; font-size:12px; margin-top:10px;">v13.1 Audio Enhanced</p>
+        <button class="start-btn" onclick="window.game.start()">START</button>
+    </div>
+
+    <div id="stage-container">
+        <canvas id="game-canvas"></canvas>
+    </div>
+
+    <div id="console">
+        <div class="hud">
+            <div class="pill">SCORE: <span id="score">0</span></div>
+            <div style="display:flex; align-items:center;">
+                <span id="rank-txt" style="color:var(--cyan); margin-right:5px; font-size:12px;">新手</span>
+                <span class="pill">LV.<span id="lvl">1</span></span>
+                <div class="xp-bar-bg"><div class="xp-bar-fill" id="xp-bar"></div></div>
+            </div>
+        </div>
+
+        <div class="settings-row">
+            <button class="mode-btn active" id="btn-m1" onclick="window.game.setMode(1)">找琴鍵</button>
+            <button class="mode-btn" id="btn-m2" onclick="window.game.setMode(2)">猜和弦</button>
+            <select id="diff-select" class="diff-select" onchange="window.game.setDifficulty(this.value)">
+                <option value="auto">🌱 循序漸進</option>
+                <option value="triad">🎹 僅三和弦</option>
+                <option value="seven">🔥 含七和弦</option>
+            </select>
+        </div>
+
+        <div class="staff-wrap" id="staff"></div>
+        <div class="q-text" id="q-text"></div>
+
+        <div class="keys-frame" id="keyboard"></div>
+
+        <div class="opt-container" id="opt-container">
+            <div class="opt-label">1. 選擇根音</div>
+            <div class="opt-grid" id="opt-root"></div>
+            <div class="opt-label">2. 選擇性質</div>
+            <div class="type-grid" id="opt-type"></div>
+        </div>
+
+        <div id="feedback"></div>
+        <button class="main-btn" id="act-btn" onclick="window.game.check()">確認答案</button>
+        <div style="height: 50px; flex-shrink:0;"></div>
+    </div>
+
+<script>
+    const PAL = { bg:'#1a1a2e', skin:'#ffccaa', hair:'#3399ff', suit:'#222', shirt:'#fff', tie:'#f00', piano:'#111', gold:'#ffd700' };
+
+    class PixelStage {
+        constructor(canvasId) {
+            this.cvs = document.getElementById(canvasId);
+            this.ctx = this.cvs.getContext('2d');
+            this.playing = false;
+            this.level = 1;
+            this.fireworks = [];
+            this.resize();
+            window.addEventListener('resize', ()=>this.resize());
+            this.loop();
+        }
+        resize() {
+            const rect = this.cvs.parentElement.getBoundingClientRect();
+            this.cvs.width = rect.width;
+            this.cvs.height = rect.height;
+            this.ctx.imageSmoothingEnabled = false;
+        }
+        draw() {
+            const w = this.cvs.width;
+            const h = this.cvs.height;
+            const ctx = this.ctx;
+            const s = Math.min(w/320, h/200); 
+
+            ctx.fillStyle = PAL.bg; ctx.fillRect(0,0,w,h);
+            if(Math.random()>0.95) ctx.fillStyle='#fff'; else ctx.fillStyle='#ffffff22';
+            for(let i=0;i<10;i++) ctx.fillRect(Math.random()*w, Math.random()*h*0.7, 2*s, 2*s);
+
+            this.drawRoom(ctx, w, h, s);
+
+            const px = w/2 - 90*s; const py = h - 80*s; 
+            ctx.fillStyle = PAL.piano; ctx.fillRect(px, py, 180*s, 80*s); 
+            ctx.fillStyle = '#333'; ctx.fillRect(px, py, 180*s, 10*s);
+            ctx.fillStyle = '#fff'; ctx.fillRect(px + 10*s, py + 35*s, 160*s, 15*s);
+            ctx.fillStyle = '#000';
+            for(let i=0; i<10; i++) ctx.fillRect(px + (20+i*15)*s, py + 35*s, 8*s, 8*s);
+
+            let by = this.playing ? Math.sin(Date.now()/80)*2*s : 0;
+            const cx = w/2; const cy = py - 30*s; 
+            ctx.fillStyle = PAL.suit; ctx.fillRect(cx - 20*s, cy + 30*s, 40*s, 40*s);
+            ctx.fillStyle = PAL.shirt; ctx.fillRect(cx - 5*s, cy + 30*s, 10*s, 20*s);
+            ctx.fillStyle = PAL.tie; ctx.fillRect(cx - 3*s, cy + 35*s, 6*s, 4*s);
+            const headY = cy + by;
+            ctx.fillStyle = PAL.hair; ctx.fillRect(cx - 25*s, headY, 50*s, 40*s);
+            ctx.fillStyle = PAL.skin; ctx.fillRect(cx - 18*s, headY + 10*s, 36*s, 30*s);
+            ctx.fillStyle = PAL.hair; ctx.fillRect(cx - 20*s, headY, 15*s, 15*s); ctx.fillRect(cx + 5*s, headY, 15*s, 15*s);
+            ctx.fillStyle = '#000'; ctx.fillRect(cx - 12*s, headY + 20*s, 6*s, 8*s); ctx.fillRect(cx + 6*s, headY + 20*s, 6*s, 8*s);
+            ctx.fillStyle = '#fff'; ctx.fillRect(cx - 10*s, headY + 21*s, 2*s, 2*s); ctx.fillRect(cx + 8*s, headY + 21*s, 2*s, 2*s);
+            const hy = this.playing ? cy + 45*s + Math.random()*5*s : cy + 48*s;
+            ctx.fillStyle = PAL.skin; ctx.fillRect(cx - 30*s, hy, 12*s, 12*s); ctx.fillRect(cx + 18*s, hy, 12*s, 12*s);
+
+            if(this.level >= 4) {
+                if(Math.random() < 0.05) this.spawnFirework(w, h, s);
+                this.updateFireworks(ctx, s);
+            }
+        }
+
+        drawRoom(ctx, w, h, s) {
+            ctx.fillStyle = '#222'; ctx.fillRect(0, 0, w, h*0.7); 
+            ctx.fillStyle = '#333'; ctx.fillRect(0, h*0.7, w, h*0.3);
+            if(this.level >= 2) {
+                ctx.fillStyle = '#112244'; ctx.fillRect(w*0.1, h*0.2, 60*s, 80*s);
+                ctx.strokeStyle = '#444'; ctx.lineWidth = 4*s; ctx.strokeRect(w*0.1, h*0.2, 60*s, 80*s);
+                ctx.fillStyle = '#ffeda0'; ctx.fillRect(w*0.1 + 40*s, h*0.2 + 10*s, 10*s, 10*s);
+            }
+            if(this.level >= 3) {
+                ctx.fillStyle = PAL.gold; ctx.fillRect(w/2 - 20*s, 0, 40*s, 10*s); ctx.fillRect(w/2 - 10*s, 10*s, 20*s, 10*s);
+                ctx.fillStyle = '#ffffaa'; ctx.fillRect(w/2 - 15*s, 20*s, 5*s, 5*s); ctx.fillRect(w/2 + 10*s, 20*s, 5*s, 5*s);
+            }
+        }
+
+        spawnFirework(w, h, s) {
+            const x = Math.random() * w; const y = Math.random() * h * 0.5;
+            const c = `hsl(${Math.random()*360}, 100%, 70%)`;
+            for(let i=0; i<15; i++) {
+                const a = (Math.PI * 2 / 15) * i; const v = Math.random() * 2 + 1;
+                this.fireworks.push({ x:x, y:y, vx:Math.cos(a)*v*s, vy:Math.sin(a)*v*s, life:40, c:c });
+            }
+        }
+        updateFireworks(ctx, s) {
+            for(let i=this.fireworks.length-1; i>=0; i--) {
+                const p = this.fireworks[i];
+                p.x += p.vx; p.y += p.vy; p.vy += 0.05 * s; p.life--;
+                if(p.life <= 0) this.fireworks.splice(i, 1);
+                else { ctx.fillStyle = p.c; ctx.fillRect(p.x, p.y, 3*s, 3*s); }
+            }
+        }
+        playAnim() {
+            this.playing = true;
+            if(this.tm) clearTimeout(this.tm);
+            this.tm = setTimeout(() => { this.playing = false; }, 250);
+        }
+        loop() { this.draw(); requestAnimationFrame(()=>this.loop()); }
+    }
+
+    const NOTES = ['C','C#','D','D#','E','F','F#','G','G#','A','A#','B','C2','C#2','D2','D#2','E2'];
+    const ROOTS = ['C','C#','D','D#','E','F','F#','G','G#','A','A#','B'];
+    const CHORDS = {
+        'Major': { iv:[0,4,7], desc:'大三' },
+        'Minor': { iv:[0,3,7], desc:'小三' },
+        'Dim':   { iv:[0,3,6], desc:'減三' },
+        'Aug':   { iv:[0,4,8], desc:'增三' },
+        'Maj7':  { iv:[0,4,7,11], desc:'大七' },
+        'Min7':  { iv:[0,3,7,10], desc:'小七' },
+        'Dom7':  { iv:[0,4,7,10], desc:'屬七' }
+    };
+    const BK_POS = { 'C#':6, 'D#':16, 'F#':36, 'G#':46, 'A#':56, 'C#2':76, 'D#2':86 };
+
+    class Game {
+        constructor() {
+            this.state = { score:0, xp:0, lvl:1 };
+            this.q = { mode:1, root:'', type:'', notes:[], user:[], uRoot:null, uType:null, solved:false };
+            this.audio = null;
+            this.stage = null;
+            this.difficulty = 'auto';
+        }
+
+        start() {
+            document.getElementById('overlay').style.display='none';
+            // 音效解鎖邏輯加強
+            try {
+                const AudioContext = window.AudioContext || window.webkitAudioContext;
+                if (AudioContext) {
+                    this.audio = new AudioContext();
+                    if (this.audio.state === 'suspended') {
+                        this.audio.resume();
+                    }
+                    this.playTone('C', true); // 靜音播放以解鎖
+                }
+            } catch(e) { console.error(e); }
+            
+            this.stage = new PixelStage('game-canvas');
+            this.initUI();
+            this.nextQ();
+        }
+
+        initUI() {
+            const kbd = document.getElementById('keyboard'); kbd.innerHTML='';
+            NOTES.filter(n=>!n.includes('#')).forEach(n=>{
+                let k=document.createElement('div'); k.className='wk'; k.dataset.n=n;
+                k.onmousedown=()=>this.hit(n,k); k.ontouchstart=(e)=>{e.preventDefault();this.hit(n,k)};
+                if(n.startsWith('C')) k.innerHTML=`<span>${n}</span>`;
+                kbd.appendChild(k);
+            });
+            Object.keys(BK_POS).forEach(n=>{
+                let k=document.createElement('div'); k.className='bk'; k.dataset.n=n;
+                k.style.left = BK_POS[n]+'%';
+                k.onmousedown=(e)=>{e.stopPropagation();this.hit(n,k)};
+                k.ontouchstart=(e)=>{e.preventDefault();e.stopPropagation();this.hit(n,k)};
+                kbd.appendChild(k);
+            });
+            const rb=document.getElementById('opt-root'); const tb=document.getElementById('opt-type');
+            rb.innerHTML=''; tb.innerHTML='';
+            ROOTS.forEach(r=>{let b=document.createElement('div'); b.className='opt-btn'; b.innerText=r; b.onclick=()=>this.sel(b,'root',r); rb.appendChild(b)});
+            Object.keys(CHORDS).forEach(t=>{let b=document.createElement('div'); b.className='opt-btn'; b.innerText=t; b.onclick=()=>this.sel(b,'type',t); tb.appendChild(b)});
+        }
+
+        setDifficulty(val) { this.difficulty = val; this.nextQ(); }
+
+        nextQ() {
+            this.q.solved=false; this.q.user=[]; this.q.uRoot=null; this.q.uType=null;
+            this.resetUI();
+            
+            let availableTypes = [];
+            if (this.difficulty === 'triad') availableTypes = ['Major', 'Minor', 'Dim', 'Aug'];
+            else if (this.difficulty === 'seven') availableTypes = Object.keys(CHORDS);
+            else {
+                if (this.state.lvl === 1) availableTypes = ['Major', 'Minor'];
+                else if (this.state.lvl === 2) availableTypes = ['Major', 'Minor', 'Dim', 'Aug'];
+                else availableTypes = Object.keys(CHORDS);
+            }
+
+            this.q.root = ROOTS[Math.floor(Math.random()*ROOTS.length)];
+            this.q.type = availableTypes[Math.floor(Math.random()*availableTypes.length)];
+            let rIdx = ROOTS.indexOf(this.q.root);
+            let vals = CHORDS[this.q.type].iv.map(i=>rIdx+i);
+            
+            if(Math.max(...vals)>16) vals=vals.map(v=>v-12);
+            if(Math.min(...vals)<0) vals=vals.map(v=>v+12);
+            if(Math.max(...vals)>16) { this.nextQ(); return; } 
+            
+            this.q.notes = vals.map(v=>NOTES[v]);
+
+            if(this.q.mode===1) document.getElementById('q-text').innerText = `${this.q.root} ${this.q.type}`;
+            else {
+                document.getElementById('q-text').innerText = "???";
+                this.drawStaff(this.q.notes);
+                setTimeout(()=>this.playChord(this.q.notes), 500);
+            }
+        }
+
+        check() {
+            if(this.q.solved) { this.nextQ(); return; }
+            let ok=false;
+            if(this.q.mode===1) {
+                let ans = this.q.notes.map(n=>n.replace('2','')).sort().join('');
+                let usr = this.q.user.map(n=>n.replace('2','')).sort().join('');
+                ok = (ans===usr && ans.length>0);
+            } else { ok = (this.q.uRoot===this.q.root && this.q.uType===this.q.type); }
+
+            this.q.solved=true;
+            let fb = document.getElementById('feedback');
+            let btn = document.getElementById('act-btn');
+            let info = CHORDS[this.q.type];
+
+            if(ok) {
+                let pts = 10; if(info.iv.length > 3) pts += 5;
+                this.state.score += pts; this.state.xp += pts;
+                fb.innerHTML=`<span style="color:var(--ok)">CORRECT! +${pts}</span>`;
+                btn.innerText="NEXT"; btn.className="main-btn"; btn.style.background="var(--ok)"; btn.style.borderColor="#006400";
+                this.playChord(this.q.notes);
+                this.updateLevel();
+            } else {
+                fb.innerHTML=`<span style="color:var(--err)">WRONG.</span> ${this.q.root}${this.q.type} (${info.desc})`;
+                btn.innerText="RETRY"; btn.className="main-btn retry";
+                btn.style.background="#555"; btn.style.borderColor="#333";
+                if(this.q.mode===1) {
+                    this.q.notes.forEach(n=>this.getKey(n).classList.add('ok'));
+                    this.q.user.forEach(n=>{if(!this.q.notes.includes(n))this.getKey(n).classList.add('err')});
+                }
+            }
+            document.getElementById('score').innerText = this.state.score;
+        }
+
+        updateLevel() {
+            const caps = [0, 150, 400, 600]; 
+            const titles = ["新手", "樂手", "大師", "音樂之神"];
+            let newLvl = 1;
+            for(let i=0; i<caps.length; i++) if(this.state.xp >= caps[i]) newLvl = i+1;
+            
+            if(newLvl > this.state.lvl) alert(`LEVEL UP! Lv.${newLvl} ${titles[newLvl-1]}!`);
+            this.state.lvl = newLvl;
+            document.getElementById('lvl').innerText = this.state.lvl;
+            document.getElementById('rank-txt').innerText = titles[this.state.lvl-1];
+            if(this.stage) this.stage.level = this.state.lvl;
+
+            let next = caps[this.state.lvl] || 9999;
+            let prev = caps[this.state.lvl-1] || 0;
+            let pct = Math.min(100, ((this.state.xp - prev)/(next - prev))*100);
+            if(this.state.lvl >= 4) pct = 100;
+            document.getElementById('xp-bar').style.width = pct + '%';
+        }
+
+        hit(n, el) {
+            if(this.q.solved && this.q.mode===1) return;
+            this.playTone(n);
+            this.stage.playAnim();
+            el.classList.add('active'); setTimeout(()=>el.classList.remove('active'), 100);
+            if(this.q.mode===2) return;
+            if(this.q.user.includes(n)) { this.q.user=this.q.user.filter(x=>x!==n); el.classList.remove('sel'); } 
+            else { this.q.user.push(n); el.classList.add('sel'); }
+            this.drawStaff(this.q.user);
+        }
+
+        sel(el, type, val) {
+            if(this.q.solved) return;
+            let p=el.parentElement;
+            Array.from(p.children).forEach(c=>c.classList.remove('sel'));
+            el.classList.add('sel');
+            if(type==='root') this.q.uRoot=val; else this.q.uType=val;
+        }
+
+        resetUI() {
+            document.querySelectorAll('.wk, .bk').forEach(k=>{k.classList.remove('sel','ok','err')});
+            document.querySelectorAll('.opt-btn').forEach(b=>b.classList.remove('sel'));
+            document.getElementById('feedback').innerText='';
+            document.getElementById('act-btn').innerText="CHECK";
+            document.getElementById('act-btn').className="main-btn";
+            document.getElementById('act-btn').style.background="var(--cyan)";
+            document.getElementById('act-btn').style.borderColor="#0099aa";
+            this.drawStaff([]);
+        }
+
+        setMode(m) {
+            this.q.mode=m;
+            document.getElementById('btn-m1').className = m===1?'mode-btn active':'mode-btn';
+            document.getElementById('btn-m2').className = m===2?'mode-btn active':'mode-btn';
+            document.getElementById('opt-container').style.display = m===2?'block':'none';
+            this.nextQ();
+        }
+
+        playTone(n, silent=false) {
+            if(!this.audio) return;
+            const o=this.audio.createOscillator(); const g=this.audio.createGain();
+            o.type='triangle'; 
+            const FREQS={'C':261.6,'C#':277.2,'D':293.7,'D#':311.1,'E':329.6,'F':349.2,'F#':370.0,'G':392.0,'G#':415.3,'A':440.0,'A#':466.2,'B':493.9,'C2':523.3,'C#2':554.4,'D2':587.3,'D#2':622.3,'E2':659.3};
+            o.frequency.value = FREQS[n];
+            g.gain.setValueAtTime(0, this.audio.currentTime);
+            g.gain.linearRampToValueAtTime(silent?0.001:0.3, this.audio.currentTime+0.02);
+            g.gain.exponentialRampToValueAtTime(0.001, this.audio.currentTime+0.5);
+            o.connect(g); g.connect(this.audio.destination);
+            o.start(); o.stop(this.audio.currentTime+0.5);
+        }
+        playChord(ns){ns.forEach((n,i)=>setTimeout(()=>{this.playTone(n);this.stage.playAnim()},i*100));}
+        getKey(n){return document.querySelector(n.includes('#')?`.bk[data-n="${n}"]`:`.wk[data-n="${n}"]`);}
+        
+        drawStaff(ns) {
+            const Y = {
+                'E2':30, 'D#2':35, 'D2':35, 'C#2':40, 'C2':40, 
+                'B':45, 'A#':50, 'A':50, 'G#':55, 'G':55, 'F#':60, 'F':60,
+                'E':65, 'D#':70, 'D':70, 'C#':75, 'C':75 
+            };
+            let h=`<svg viewBox="0 0 300 90" style="width:100%;height:100%"><text x="10" y="65" font-size="40">🎼</text>`;
+            for(let i=0;i<5;i++) h+=`<line x1="40" y1="${25+i*10}" x2="290" y2="${25+i*10}" stroke="#999" stroke-width="2"/>`;
+            ns.forEach((n,i)=>{
+                let y=Y[n], x=90+i*30; 
+                if(n.startsWith('C')&&!n.includes('2')) h+=`<line x1="${x-8}" y1="75" x2="${x+8}" y2="75" stroke="#000" stroke-width="2"/>`;
+                h+=`<ellipse cx="${x}" cy="${y}" rx="6" ry="5" fill="#000"/><line x1="${x+5}" y1="${y}" x2="${x+5}" y2="${y-25}" stroke="#000" stroke-width="2"/>`;
+                if(n.includes('#')) h+=`<text x="${x-15}" y="${y+5}" font-size="16" font-family="monospace">♯</text>`;
+            }); document.getElementById('staff').innerHTML=h+'</svg>';
+        }
+    }
+
+    window.onload = function() { window.game = new Game(); };
+</script>
+</body>
+</html>
